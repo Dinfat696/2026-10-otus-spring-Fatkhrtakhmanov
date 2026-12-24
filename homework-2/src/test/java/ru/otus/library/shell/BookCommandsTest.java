@@ -5,66 +5,55 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import ru.otus.library.dao.AuthorDao;
-import ru.otus.library.dao.BookDao;
-import ru.otus.library.dao.GenreDao;
 import ru.otus.library.domain.Author;
 import ru.otus.library.domain.Book;
+import ru.otus.library.domain.Comment;
 import ru.otus.library.domain.Genre;
+import ru.otus.library.exception.AuthorNotFoundException;
+import ru.otus.library.exception.BookNotFoundException;
+import ru.otus.library.exception.GenreNotFoundException;
+import ru.otus.library.service.BookService;
 
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class BookCommandsTest {
 
     @Mock
-    private BookDao bookDao;
-
-    @Mock
-    private AuthorDao authorDao;
-
-    @Mock
-    private GenreDao genreDao;
+    private BookService bookService;
 
     private BookCommands bookCommands;
 
     @BeforeEach
     void setUp() {
-        bookCommands = new BookCommands(bookDao, authorDao, genreDao, new TableRenderer());
+        bookCommands = new BookCommands(bookService, new TableRenderer());
     }
 
     @Test
     void addFailsWhenAuthorIsMissing() {
-        when(authorDao.findById(99)).thenReturn(Optional.empty());
+        when(bookService.add("Title", 99, 1)).thenThrow(new AuthorNotFoundException(99));
 
         assertThat(bookCommands.add("Title", 99, 1))
                 .isEqualTo("Author with id 99 not found");
-        verifyNoInteractions(bookDao);
     }
 
     @Test
     void addFailsWhenGenreIsMissing() {
-        when(authorDao.findById(1)).thenReturn(Optional.of(new Author(1L, "Author")));
-        when(genreDao.findById(2)).thenReturn(Optional.empty());
+        when(bookService.add("Title", 1, 2)).thenThrow(new GenreNotFoundException(2));
 
         assertThat(bookCommands.add("Title", 1, 2))
                 .isEqualTo("Genre with id 2 not found");
-        verify(bookDao, never()).insert(any());
     }
 
     @Test
     void addCreatesBook() {
-        when(authorDao.findById(1)).thenReturn(Optional.of(new Author(1L, "Author")));
-        when(genreDao.findById(2)).thenReturn(Optional.of(new Genre(2L, "Genre")));
-        when(bookDao.insert(any())).thenReturn(10L);
+        when(bookService.add("Title", 1, 2)).thenReturn(10L);
 
         assertThat(bookCommands.add("Title", 1, 2))
                 .isEqualTo("Book created with id 10");
@@ -72,8 +61,8 @@ class BookCommandsTest {
 
     @Test
     void listRendersBooks() {
-        when(bookDao.findAll()).thenReturn(List.of(
-                new Book(1L, "War and Peace", new Author(1L, "Leo Tolstoy"), new Genre(1L, "Novel"))));
+        when(bookService.findAll()).thenReturn(List.of(
+                book(1L, "War and Peace", "Leo Tolstoy", "Novel")));
 
         assertThat(bookCommands.list())
                 .contains("War and Peace")
@@ -83,60 +72,77 @@ class BookCommandsTest {
 
     @Test
     void listReportsWhenThereAreNoBooks() {
-        when(bookDao.findAll()).thenReturn(List.of());
+        when(bookService.findAll()).thenReturn(List.of());
 
         assertThat(bookCommands.list()).isEqualTo("No books found");
     }
 
     @Test
     void showReturnsBookDetails() {
-        when(bookDao.findById(1)).thenReturn(Optional.of(
-                new Book(1L, "War and Peace", new Author(1L, "Leo Tolstoy"), new Genre(1L, "Novel"))));
+        Book warAndPeace = book(1L, "War and Peace", "Leo Tolstoy", "Novel");
+        Comment comment = new Comment("Read it back in school and still could not stop", warAndPeace);
+        comment.setId(4L);
+        warAndPeace.addComment(comment);
+
+        when(bookService.findById(1)).thenReturn(Optional.of(warAndPeace));
 
         assertThat(bookCommands.show(1))
                 .contains("War and Peace")
                 .contains("Leo Tolstoy")
-                .contains("Novel");
+                .contains("Novel")
+                .contains("Read it back in school and still could not stop");
     }
 
     @Test
     void showReportsMissingBook() {
-        when(bookDao.findById(5)).thenReturn(Optional.empty());
+        when(bookService.findById(5)).thenReturn(Optional.empty());
 
         assertThat(bookCommands.show(5)).isEqualTo("Book with id 5 not found");
     }
 
     @Test
     void updateFailsWhenBookIsMissing() {
-        when(bookDao.findById(5)).thenReturn(Optional.empty());
+        doThrow(new BookNotFoundException(5)).when(bookService).update(5, "Title", 1, 1);
 
         assertThat(bookCommands.update(5, "Title", 1, 1))
                 .isEqualTo("Book with id 5 not found");
-        verify(bookDao, never()).update(any());
+    }
+
+    @Test
+    void updateFailsWhenAuthorIsMissing() {
+        doThrow(new AuthorNotFoundException(1)).when(bookService).update(5, "Title", 1, 1);
+
+        assertThat(bookCommands.update(5, "Title", 1, 1))
+                .isEqualTo("Author with id 1 not found");
     }
 
     @Test
     void updateChangesBook() {
-        when(bookDao.findById(5)).thenReturn(Optional.of(
-                new Book(5L, "Old", new Author(1L, "A"), new Genre(1L, "G"))));
-        when(authorDao.findById(2)).thenReturn(Optional.of(new Author(2L, "New Author")));
-        when(genreDao.findById(3)).thenReturn(Optional.of(new Genre(3L, "New Genre")));
-
         assertThat(bookCommands.update(5, "New", 2, 3)).isEqualTo("Book 5 updated");
-        verify(bookDao).update(new Book(5L, "New", new Author(2L, "New Author"), new Genre(3L, "New Genre")));
+        verify(bookService).update(5, "New", 2, 3);
     }
 
     @Test
     void deleteReportsMissingBook() {
-        when(bookDao.deleteById(5)).thenReturn(false);
+        when(bookService.deleteById(5)).thenReturn(false);
 
         assertThat(bookCommands.delete(5)).isEqualTo("Book with id 5 not found");
     }
 
     @Test
     void deleteRemovesBook() {
-        when(bookDao.deleteById(5)).thenReturn(true);
+        when(bookService.deleteById(5)).thenReturn(true);
 
         assertThat(bookCommands.delete(5)).isEqualTo("Book 5 deleted");
+    }
+
+    private Book book(long id, String title, String authorName, String genreName) {
+        Author author = new Author(authorName);
+        author.setId(id);
+        Genre genre = new Genre(genreName);
+        genre.setId(id);
+        Book book = new Book(title, author, genre);
+        book.setId(id);
+        return book;
     }
 }

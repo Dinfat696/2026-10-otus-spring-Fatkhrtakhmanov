@@ -12,38 +12,44 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 @ActiveProfiles("test")
 @Transactional
-class GenreDaoJdbcTest {
+class GenreDaoJpaTest {
 
     @Autowired
     private GenreDao genreDao;
 
     @Test
     void insertAssignsGeneratedIdAndCanBeRead() {
-        long id = genreDao.insert(new Genre(null, "Poetry"));
+        long id = genreDao.insert(new Genre("Science Fiction"));
 
         assertThat(id).isPositive();
-        assertThat(genreDao.findById(id)).contains(new Genre(id, "Poetry"));
+        assertThat(genreDao.findById(id))
+                .map(Genre::getName)
+                .contains("Science Fiction");
     }
 
     @Test
     void findAllContainsSeedGenres() {
         assertThat(genreDao.findAll())
-                .extracting(Genre::name)
+                .extracting(Genre::getName)
                 .contains("Novel", "Technical", "Software Engineering");
     }
 
     @Test
     void updateChangesName() {
-        long id = genreDao.insert(new Genre(null, "Old Genre"));
+        long id = genreDao.insert(new Genre("Old Name"));
 
-        genreDao.update(new Genre(id, "New Genre"));
+        Genre genre = new Genre("New Name");
+        genre.setId(id);
+        genreDao.update(genre);
 
-        assertThat(genreDao.findById(id)).contains(new Genre(id, "New Genre"));
+        assertThat(genreDao.findById(id))
+                .map(Genre::getName)
+                .contains("New Name");
     }
 
     @Test
     void deleteByIdRemovesGenre() {
-        long id = genreDao.insert(new Genre(null, "Temporary"));
+        long id = genreDao.insert(new Genre("Temporary"));
 
         assertThat(genreDao.deleteById(id)).isTrue();
         assertThat(genreDao.findById(id)).isEmpty();

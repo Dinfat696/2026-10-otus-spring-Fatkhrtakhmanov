@@ -12,38 +12,44 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 @ActiveProfiles("test")
 @Transactional
-class AuthorDaoJdbcTest {
+class AuthorDaoJpaTest {
 
     @Autowired
     private AuthorDao authorDao;
 
     @Test
     void insertAssignsGeneratedIdAndCanBeRead() {
-        long id = authorDao.insert(new Author(null, "Nikolai Gogol"));
+        long id = authorDao.insert(new Author("Nikolai Gogol"));
 
         assertThat(id).isPositive();
-        assertThat(authorDao.findById(id)).contains(new Author(id, "Nikolai Gogol"));
+        assertThat(authorDao.findById(id))
+                .map(Author::getName)
+                .contains("Nikolai Gogol");
     }
 
     @Test
     void findAllContainsSeedAuthors() {
         assertThat(authorDao.findAll())
-                .extracting(Author::name)
+                .extracting(Author::getName)
                 .contains("Leo Tolstoy", "Joshua Bloch", "Robert Martin");
     }
 
     @Test
     void updateChangesName() {
-        long id = authorDao.insert(new Author(null, "Old Name"));
+        long id = authorDao.insert(new Author("Old Name"));
 
-        authorDao.update(new Author(id, "New Name"));
+        Author author = new Author("New Name");
+        author.setId(id);
+        authorDao.update(author);
 
-        assertThat(authorDao.findById(id)).contains(new Author(id, "New Name"));
+        assertThat(authorDao.findById(id))
+                .map(Author::getName)
+                .contains("New Name");
     }
 
     @Test
     void deleteByIdRemovesAuthor() {
-        long id = authorDao.insert(new Author(null, "Temporary"));
+        long id = authorDao.insert(new Author("Temporary"));
 
         assertThat(authorDao.deleteById(id)).isTrue();
         assertThat(authorDao.findById(id)).isEmpty();
